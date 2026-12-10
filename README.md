@@ -1,4 +1,4 @@
-# A Törött híd · v1.2 · Fejlesztés alatt
+# A Törött híd · v1.3.0 · Fejlesztés alatt
 
 **XI. osztály · Református vallás · Harag és megbocsátás: morális dilemmák az emberi kapcsolatokban**
 
@@ -14,7 +14,7 @@ python3 -m http.server 8004 --bind 127.0.0.1
 
 Nyisd meg a `http://localhost:8004` címet. A GitHub Pages címe: **https://tobiasistvant-sketch.github.io/Torott-Hid/**. A futó játék statikus HTML/CSS/JavaScript; nincs alkalmazásfordítás, adatbázis vagy futásidejű csomagfüggőség. A betűkészletek helyben találhatók. A közzétett változatot a Pages sikeres telepítési commitja igazolja, nem egy helyi szerver elindítása.
 
-## Mi működik a v1.2 kiadásban?
+## Mi működik a v1.3.0 kiadásban?
 
 - A 0–6. jelenet képregényes megjelenítése, kattintás nélkül látható, hozzáférhető szöveges átirattal és képhiba esetén működő szöveges tartalékkal.
 - Egykattintásos válaszkártyák, döntésfüggő felvezetések, monológok és következmények. A korábbi választások befolyásolják a későbbi képet és a befejezést.
@@ -23,7 +23,8 @@ Nyisd meg a `http://localhost:8004` címet. A GitHub Pages címe: **https://tobi
 - J6–E a jóváhagyott osztály előtti vita; nem újabb titok közzététele. A J6 mind az öt választása elérhető marad, J5–D után is.
 - A kezdőoldal H0 hídképe és az öt R-kimenet saját hídillusztrációja. Nincs folyamatos hídmérő vagy hídanimáció a J0–J6 között.
 - Öt külön záróoldal történeti összefoglalással, erkölcsi és bibliai reflexióval, döntési útvonallal és újrajátszással. Mindegyikről ugyanaz a **Visszajelzés** képernyő nyílik meg, három szöveges kérdéssel és opcionális, ötfokú szöveges értékeléssel.
-- A 0.0.3 kiadásból megőrzött **← Előző képernyő** és **Következő képernyő →** gombok, böngésző Vissza/Előre kezelés, újratöltés utáni folytatás és tiszta újrakezdés.
+- Anonim reflexióbeküldés a tanári adatfogadóhoz, a szerver által megerősített visszaigazolással.
+- Böngésző Vissza/Előre kezelés, újratöltés utáni folytatás és tiszta újrakezdés. A jelenetugrás és az öt befejezés közvetlen kiválasztása a fejlesztői módban elérhető.
 
 Nincs pontozás, erkölcsi rangsor, analitika vagy személyes családi élményeket bekérő űrlap. R3 és R4 nem erkölcsi kudarc, R5 sem minősíti a játékost rossz embernek. A megbocsátás nem jelent automatikus kibékülést vagy teljes bizalmat.
 
@@ -46,9 +47,19 @@ A J5/J6 képregények jóváhagyottak. A hat hídkép a felhasználó integráci
 
 ## Navigáció és adatkezelés
 
-A két játékbeli gomb a már meglátogatott állapotokat járja be; nem lép át még meg nem hozott döntésen. A határon inaktívvá válik. Korábbi döntés megváltoztatásakor a régi folytatás helyett az új választás szerinti út marad érvényes. A gombokhoz nincs szükség a böngésző History API-jára; elérhető API mellett a böngésző saját Vissza/Előre gombjai is a megtekintett képernyőket követik. A történet első előzménybejegyzése előtt az oldal elhagyható.
+A böngésző Vissza/Előre gombjai a már bejárt képernyőket követik. Korábbi döntés megváltoztatásakor a régi folytatás helyett az új választás szerinti út marad érvényes.
 
-Az aktuális állapot a `sessionStorage` `torott_hid_demo_v1`, a képernyőelőzmény a `torott_hid_navigation_v1` kulcsán marad. A játék döntései és a `#visszajelzes` képernyőn mentett válaszok ezen a böngészőlapon tárolódnak. Újrakezdéskor az előző játék visszajelzése is törlődik. A böngésző saját lap-helyreállítása visszahozhatja a munkamenetet.
+Az aktuális állapot a `sessionStorage` `torott_hid_demo_v1`, a képernyőelőzmény a `torott_hid_navigation_v1` kulcsán marad. A `#visszajelzes` képernyő a küldési kísérlet előtt elmenti a válaszokat a böngészőlapon. Sikertelen küldés után ugyanazok a válaszok újra beküldhetők. Sikeres visszaigazolás után az adott munkamenet beküldése lezárul, és ezt a `torott_hid_feedback_receipt_v1` kulcs őrzi. Újrakezdéskor új anonim munkamenet indul. A már beküldött válaszokat a tanári táblázat őrzi.
+
+A böngésző a **Válaszok beküldése** gomb használatakor küldi el az anonim munkamenet-azonosítót, az elért befejezést, a három választ, az esetleges értékelést, a döntési útvonalat és a verziót. A kérés JSON-törzsű POST. Az alkalmazás olvasható `success: true` választ vár. A szerveroldali duplikációszűrés telepítését és az éles kapcsolat ellenőrzését a tanári útmutató írja le. [Apps Script útmutató](docs/apps-script-reflexio.md)
+
+### Fejlesztői mód
+
+A `?debug=1` kapcsoló megjeleníti az előző és következő jelenet nyilát, valamint a jelenetválasztót. A nyilak a döntés meghozatala előtt is léptetnek. A tesztállapothoz a játék érvényes mintaútvonalat használ. A fejlesztői módban végzett műveletek elkülönülnek a normál játék mentésétől, és a reflexió beküldése ki van kapcsolva.
+
+- A `?debug=1&target=6` közvetlenül a 6. jelenetet nyitja meg.
+- A `?debug=1&target=R1` az R1 befejezést nyitja meg. A cél értéke `R2`, `R3`, `R4` vagy `R5` is lehet.
+- A `?debug=1&target=reflection` közvetlenül a reflexiót nyitja meg. Az `&ending=R3` kiegészítéssel megadható a reflexióhoz tartozó befejezés.
 
 Az állapotformátum v2 a J5–D megtörtént közlését és a J6–E vitáját külön kezeli. Korábbi mentésből egy el nem küldött J5–D tervezet nem válhat utólag közléssé: az érintett mentés az 5. döntéshez tér vissza, az előző választások megőrzésével. Az egykori J6–E közzétételi/megerősítési állapot a 6. döntéshez tér vissza. A változatlan jelentésű régi útvonalak megőrizhetők. Tiltott vagy betelt tároló mellett a játék memóriában használható; sérült mentésnél tiszta állapot indul. Újrakezdéskor más alkalmazások tárolóadatai megmaradnak.
 
@@ -56,13 +67,13 @@ A régi kiadásból már létező, kifejezetten választandó J6 korrekció nem 
 
 ## Verzió, státusz és lábléc
 
-A csomag verziója `1.2.0`, a felületen **v1.2** és **Fejlesztés alatt** látható. A verzió központi forrása a `package.json`. Az `npm version`/`npm run version:sync` folyamat szinkronizálja a generált metaadatokat, a HTML-t és a JavaScript/CSS-hivatkozásokat. A verzióellenőrzés a tesztek előfeltétele.
+A csomag verziója `1.3.0`, a felületen **v1.3.0** és **Fejlesztés alatt** látható. A verzió központi forrása a `package.json`. Az `npm version`/`npm run version:sync` folyamat szinkronizálja a generált metaadatokat, a HTML-t és a JavaScript/CSS-hivatkozásokat. A verzióellenőrzés a tesztek előfeltétele.
 
 Az alsó tájékoztató után, normál, 400-as betűsúllyal és visszafogott láblécstílussal ez a két sor szerepel:
 
 ```text
 Koncepció és fejlesztés: Tóbiás István Tamás
-MI-támogatott fejlesztés · v1.2 · Fejlesztés alatt
+MI-támogatott fejlesztés · v1.3.0 · Fejlesztés alatt
 ```
 
 A státuszcsere a jelenlegi felületet érinti. A régi kiadások történeti dokumentációját nem írja át, és nem indokolja az egész arculat áttervezését.

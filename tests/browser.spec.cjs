@@ -164,7 +164,7 @@ test('A 6/E nyilvános vita nem új titokközlés, és a döntés visszalépés 
   expect(engine.facts(await state(page)).retaliation).toBe(false);
   await expect(action(page, 'confirm')).toHaveCount(0);
   await page.reload(); await phase(page, 'feedback', 6);
-  await action(page, 'screen-back').click(); await phase(page, 'scene', 6);
+  await page.goBack(); await phase(page, 'scene', 6);
   expect((await state(page)).decisions[6]).toBeUndefined();
   await decide(page, 6, 'C'); await ending(page, 'R3', route);
 });
@@ -504,19 +504,20 @@ test('restored saved progress has browser Back entries instead of exiting the ga
   await phase(page, 'feedback', 1);
 });
 
-test('in-game previous/next works without relying on browser history', async ({ page }) => {
+test('A normál játék elrejti a tesztelői nyilakat és megtartja a böngésző előzményeit', async ({ page }) => {
   await begin(page);
+  await expect(action(page, 'screen-back')).toBeHidden();
+  await expect(action(page, 'screen-forward')).toBeHidden();
   await page.locator('#choice-B').click();
   await phase(page, 'feedback', 1);
-  await page.locator('[data-action="screen-back"]').click();
+  await page.goBack();
   await phase(page, 'scene', 1);
-  await page.locator('[data-action="screen-forward"]').click();
+  await page.goForward();
   await phase(page, 'feedback', 1);
-  await page.locator('[data-action="screen-back"]').click();
+  await page.goBack();
   await phase(page, 'scene', 1);
   await page.locator('#choice-C').click();
   await phase(page, 'feedback', 1);
   expect((await state(page)).decisions[1]).toBe('C');
-  await expect(page.locator('[data-action="screen-forward"]')).toBeVisible();
-  await expect(page.locator('[data-action="screen-forward"]')).toBeDisabled();
+  await expect(action(page, 'screen-forward')).toBeHidden();
 });

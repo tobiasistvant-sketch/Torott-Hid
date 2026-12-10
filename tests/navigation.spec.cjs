@@ -7,13 +7,12 @@ const main = page => page.locator('#main-content');
 const action = (page, name) => page.locator(`[data-action="${name}"]`);
 const previous = page => action(page, 'screen-back');
 const forward = page => action(page, 'screen-forward');
+const target = page => page.locator('#debug-target');
 const saved = page => page.evaluate(key => JSON.parse(sessionStorage.getItem(key)), KEY);
 
 async function phase(page, view, scene) {
   await expect(main(page)).toHaveAttribute('data-view', view);
   await expect(main(page)).toHaveAttribute('data-scene', String(scene));
-  await expect(previous(page)).toBeVisible();
-  await expect(forward(page)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 }
 async function begin(page) {
@@ -37,44 +36,118 @@ async function advance(page, scene, choice) {
 async function rewindToChoice(page, scene) {
   for (let tries = 0; tries < 40; tries++) {
     if (await main(page).getAttribute('data-view') === 'scene' && await main(page).getAttribute('data-scene') === String(scene)) return;
-    await expect(previous(page)).toBeEnabled();
-    await previous(page).click();
+    await page.goBack();
   }
   throw new Error('A megtekintett döntési képernyő nem érhető el visszalépéssel.');
 }
 
-test('A két navigációs gomb már betöltéskor látható, és állandó helyen marad', async ({ page }) => {
-  await page.goto('/');
+test('Normál módban a fejlesztői vezérlők rejtettek, a célparaméter önmagában nem ugrat át jelenetet', async ({ page }) => {
+  await page.goto('/?target=6');
   await phase(page, 'start', 0);
-  await expect(previous(page)).toHaveText('← Előző képernyő');
-  await expect(forward(page)).toHaveText('Következő képernyő →');
-  await expect(previous(page)).toBeDisabled();
-  await expect(forward(page)).toBeDisabled();
-  await page.evaluate(() => { window.navigationContainerForTest = document.querySelector('[data-action="screen-back"]').parentElement; });
+  await expect(previous(page)).toBeHidden();
+  await expect(forward(page)).toBeHidden();
+  await expect(target(page)).toBeHidden();
   await action(page, 'start').click();
   await phase(page, 'scene', 0);
-  expect(await page.evaluate(() => window.navigationContainerForTest === document.querySelector('[data-action="screen-back"]').parentElement)).toBe(true);
-  await expect(previous(page)).toBeEnabled();
+  await expect(previous(page)).toBeHidden();
+  await action(page, 'next').click();
+  await phase(page, 'scene', 1);
+  await expect(action(page, 'next')).toHaveCount(0);
+  expect((await saved(page)).decisions).toEqual({});
+});
+
+test('A fejlesztői nyilak döntés előtt is a szomszédos jelenetre visznek', async ({ page }) => {
+  await page.goto('/?debug=1');
+  await phase(page, 'start', 0);
+  await expect(previous(page)).toHaveText('← Előző jelenet');
+  await expect(forward(page)).toHaveText('Következő jelenet →');
+  await expect(previous(page)).toBeDisabled();
+  await forward(page).click();
+  await phase(page, 'scene', 0);
+  await forward(page).click();
+  await phase(page, 'scene', 1);
+  await forward(page).click();
+  await phase(page, 'scene', 2);
+  await previous(page).click();
+  await phase(page, 'scene', 1);
+  await target(page).selectOption('6');
+  await phase(page, 'scene', 6);
+  await expect(main(page).locator('.choice-card:enabled').first()).toBeVisible();
+  await previous(page).click();
+  await phase(page, 'scene', 5);
+  await forward(page).click();
+  await phase(page, 'scene', 6);
+  await forward(page).click();
+  await phase(page, 'ending', 7);
+  await expect(main(page)).toHaveAttribute('data-ending', 'R1');
+});
+
+test('A fejlesztői célválasztó mind az öt befejezést és a közös reflexiót közvetlenül megnyitja', async ({ page }) => {
+  await page.goto('/?debug=1&target=R3');
+  await phase(page, 'ending', 7);
+  await expect(main(page)).toHaveAttribute('data-ending', 'R3');
+  for (const ending of ['R1', 'R2', 'R3', 'R4', 'R5']) {
+    await target(page).selectOption(ending);
+    await phase(page, 'ending', 7);
+    await expect(main(page)).toHaveAttribute('data-ending', ending);
+    await expect(main(page).getByRole('button', { name: 'Tovább a visszajelzéshez' })).toBeVisible();
+  }
+  await target(page).selectOption('reflection');
+  await phase(page, 'reflection-feedback', 7);
+  await expect(main(page).getByRole('heading', { name: 'Visszajelzés', exact: true })).toBeVisible();
   await expect(forward(page)).toBeDisabled();
+  await page.reload();
+  await phase(page, 'reflection-feedback', 7);
+  await page.goto('/?debug=1&target=reflection&ending=R3');
+  await phase(page, 'reflection-feedback', 7);
+});
+
+test('A fejlesztői reflexió nem küldhet és nem változtatja meg a normál munkamenetet', async ({ page, context }) => {
+  await context.route(/^https:\/\/script\.google(?:usercontent)?\.com\//, route => route.abort());
+  await page.addInitScript(() => {
+    window.feedbackFetchAttempts = 0;
+    const fetch = window.fetch;
+    window.fetch = (...args) => {
+      if (String(args[0]).startsWith('https://script.google')) window.feedbackFetchAttempts++;
+      return fetch(...args);
+    };
+  });
+  await begin(page);
+  await select(page, 1, 'B');
+  const normal = page.url();
+  const storageSnapshot = () => page.evaluate(() => Object.entries(sessionStorage).sort());
+  const original = await storageSnapshot();
+  await page.goto('/?debug=1&target=reflection&ending=R3');
+  await phase(page, 'reflection-feedback', 7);
+  for (const field of await main(page).getByRole('textbox').all()) await field.fill('Fejlesztői próba');
+  const submit = main(page).getByRole('button', { name: 'Válaszok beküldése' });
+  await expect(submit).toBeDisabled();
+  await main(page).locator('form').evaluate(form => form.requestSubmit());
+  expect(await page.evaluate(() => window.feedbackFetchAttempts)).toBe(0);
+  await target(page).selectOption('2');
+  await phase(page, 'scene', 2);
+  expect(await storageSnapshot()).toEqual(original);
+  await page.goto(normal);
+  await phase(page, 'feedback', 1);
+  expect((await saved(page)).decisions).toEqual({ 1: 'B' });
 });
 
 test('A kért teljes navigációs próba: 0 → 1 → vissza → előre, A helyett B, majd újratöltés', async ({ page }) => {
   await begin(page);
   const choiceScreen = await saved(page);
-  await previous(page).click();
+  await page.goBack();
   await phase(page, 'scene', 0);
-  await forward(page).click();
+  await page.goForward();
   await phase(page, 'scene', 1);
   expect(await saved(page)).toEqual(choiceScreen);
   await select(page, 1, 'A');
   await expect(main(page).locator('.comic-image')).toHaveAttribute('src', 'design/references/Iskolai folyosói titokdráma.png');
-  await previous(page).click();
+  await page.goBack();
   await phase(page, 'scene', 1);
   await select(page, 1, 'B');
   await expect(main(page).locator('.comic-image')).toHaveAttribute('src', /01B_elvonulas_kovetkezmeny\.webp$/);
   const changed = await saved(page);
   expect(changed.decisions).toEqual({ 1: 'B' });
-  await expect(forward(page)).toBeDisabled();
   await page.reload();
   await phase(page, 'feedback', 1);
   await expect(main(page).locator('.comic-image')).toHaveAttribute('src', /01B_elvonulas_kovetkezmeny\.webp$/);
@@ -95,7 +168,6 @@ test('Egy korai új döntés eldobja az elhagyott jövő döntéseit, közzété
   expect(changed.decisions).toEqual({ 1: 'B' });
   expect(changed.publications).toEqual({});
   expect(changed.corrected).toBe(false);
-  await expect(forward(page)).toBeDisabled();
   await action(page, 'next').click();
   await phase(page, 'scene', 2);
   const before = adaptations.blocksForScene(await saved(page), story, engine).find(block => block.id === 's2-pause');
@@ -111,23 +183,21 @@ test('A visszalépéskor végzett újratöltés megőrzi a későbbi, már bejá
   await advance(page, 1, 'B');
   await advance(page, 2, 'B');
   const latest = await saved(page);
-  await previous(page).click();
+  await page.goBack();
   await phase(page, 'feedback', 2);
   const feedback = await saved(page);
-  await previous(page).click();
+  await page.goBack();
   await phase(page, 'scene', 2);
   const middle = await saved(page);
   await page.reload();
   await phase(page, 'scene', 2);
   expect(await saved(page)).toEqual(middle);
-  await expect(forward(page)).toBeEnabled();
-  await forward(page).click();
+  await page.goForward();
   await phase(page, 'feedback', 2);
   expect(await saved(page)).toEqual(feedback);
-  await forward(page).click();
+  await page.goForward();
   await phase(page, 'scene', 3);
   expect(await saved(page)).toEqual(latest);
-  await expect(forward(page)).toBeDisabled();
 });
 
 test('A böngésző Vissza és Előre az újratöltés és az A → B ágváltás után is helyes állapotot állít vissza', async ({ page }) => {
@@ -175,11 +245,11 @@ test('A régi formátumú, csak aktuális állapotot tartalmazó mentésből is 
   })), KEY);
   await page.goto('/?legacy-navigation-test=1');
   await phase(page, 'scene', 2);
-  await previous(page).click();
+  await page.goBack();
   await phase(page, 'feedback', 1);
-  await previous(page).click();
+  await page.goBack();
   await phase(page, 'scene', 1);
-  await forward(page).click();
+  await page.goForward();
   await phase(page, 'feedback', 1);
   expect((await saved(page)).decisions).toEqual({ 1: 'B' });
 });
@@ -196,31 +266,27 @@ test('A történet kezdetén túli böngésző-Vissza ténylegesen elhagyhatja a
   await phase(page, 'scene', 0);
   await page.goBack();
   await phase(page, 'start', 0);
-  await expect(previous(page)).toBeDisabled();
   await page.goBack();
   await expect(page).toHaveURL(outside);
   await page.goForward();
   await phase(page, 'start', 0);
 });
 
-test('A játékbeli két gomb a böngésző History API-jának teljes tiltásakor is működik', async ({ page }) => {
+test('A fejlesztői navigáció a böngésző History API-jának tiltásakor is működik', async ({ page }) => {
   await page.addInitScript(() => {
     for (const name of ['pushState', 'replaceState', 'go', 'back', 'forward']) {
       Object.defineProperty(History.prototype, name, { configurable: true, value() { throw new DOMException('blocked', 'SecurityError'); } });
     }
   });
-  await begin(page);
-  await advance(page, 1, 'A');
-  await previous(page).click();
-  await phase(page, 'feedback', 1);
-  await previous(page).click();
+  await page.goto('/?debug=1&target=1');
   await phase(page, 'scene', 1);
   await forward(page).click();
-  await phase(page, 'feedback', 1);
+  await phase(page, 'scene', 2);
   await previous(page).click();
-  await select(page, 1, 'B');
-  expect((await saved(page)).decisions).toEqual({ 1: 'B' });
-  await expect(forward(page)).toBeDisabled();
+  await phase(page, 'scene', 1);
+  await target(page).selectOption('R2');
+  await phase(page, 'ending', 7);
+  await expect(main(page)).toHaveAttribute('data-ending', 'R2');
 });
 
 test('Tiltott munkamenettároló esetén is használható a memóriában vezetett vissza- és előrelépés', async ({ page }) => {
@@ -228,14 +294,13 @@ test('Tiltott munkamenettároló esetén is használható a memóriában vezetet
   await begin(page);
   await expect(page.locator('#storage-note')).toBeVisible();
   await select(page, 1, 'A');
-  await previous(page).click();
+  await page.goBack();
   await phase(page, 'scene', 1);
-  await forward(page).click();
+  await page.goForward();
   await phase(page, 'feedback', 1);
-  await previous(page).click();
+  await page.goBack();
   await select(page, 1, 'B');
   await expect(main(page).locator('.comic-image')).toHaveAttribute('src', /01B_elvonulas_kovetkezmeny\.webp$/);
-  await expect(forward(page)).toBeDisabled();
 });
 
 test('Sérült mentéskor a régi böngésző- vagy navigációs előzmény nem rejti el az újrakezdés jelzését', async ({ page }) => {
@@ -247,14 +312,12 @@ test('Sérült mentéskor a régi böngésző- vagy navigációs előzmény nem 
   await expect(page.locator('#storage-note')).toBeVisible();
   await expect(page.locator('#storage-note')).toContainText('A korábbi mentés nem volt olvasható.');
   expect(await saved(page)).toEqual(engine.createState());
-  await expect(previous(page)).toBeDisabled();
-  await expect(forward(page)).toBeDisabled();
 });
 
 test('A képregény nagyítása és bezárása nem változtatja meg a képernyőtörténetet', async ({ page }) => {
   await begin(page);
   await select(page, 1, 'A');
-  await previous(page).click();
+  await page.goBack();
   await phase(page, 'scene', 1);
   const before = await saved(page);
   const historyLength = await page.evaluate(() => history.length);
@@ -267,8 +330,7 @@ test('A képregény nagyítása és bezárása nem változtatja meg a képernyő
   await expect(opener).toBeFocused();
   expect(await saved(page)).toEqual(before);
   expect(await page.evaluate(() => history.length)).toBe(historyLength);
-  await expect(forward(page)).toBeEnabled();
-  await forward(page).click();
+  await page.goForward();
   await phase(page, 'feedback', 1);
   expect((await saved(page)).decisions[1]).toBe('A');
 });
@@ -280,8 +342,6 @@ test('Az újrajátszás és az újratöltés után régi böngészőbejegyzés s
   await action(page, 'restart').first().click();
   await page.locator('#reset-dialog button[value="restart"]').click();
   await phase(page, 'start', 0);
-  await expect(previous(page)).toBeDisabled();
-  await expect(forward(page)).toBeDisabled();
   await page.reload();
   await phase(page, 'start', 0);
   expect(await saved(page)).toEqual(engine.createState());
@@ -296,9 +356,9 @@ test('Az elhagyott A ág régi böngészőbejegyzései nem élednek fel a játé
   const outside = page.url();
   await begin(page);
   await advance(page, 1, 'A');
-  await previous(page).click();
+  await page.goBack();
   await phase(page, 'feedback', 1);
-  await previous(page).click();
+  await page.goBack();
   await phase(page, 'scene', 1);
   await select(page, 1, 'B');
   const historyLength = await page.evaluate(() => history.length);

@@ -4,24 +4,45 @@
   const S = window.TorottHidStory, A = window.TorottHidAdaptations;
   const R = window.TorottHidReflections, E = window.TorottHidEngine, N = window.TorottHidNavigation;
   const U = window.TorottHidRevisions;
+  const D = window.TorottHidDebug, F = window.TorottHidFeedback;
   const C = window.TorottHidComics || { scenes: {}, consequences: {} };
   const main = document.getElementById('main-content');
-  // One reversible switch in index.html controls the in-game history arrows.
-  const historyArrowsEnabled = document.querySelector('.screen-navigation').dataset.historyArrowsEnabled === 'true';
-  if (!S || !A || !R || !E || !N || !U) {
+  if (!S || !A || !R || !E || !N || !U || !D || !F) {
     main.textContent = 'A történet egyik fájlja nem töltődött be. Frissítsd az oldalt.';
     return;
   }
   const version = window.TorottHidVersion.displayVersion;
   const status = window.TorottHidVersion.status;
   document.title = S.title + ' · v' + version + ' · ' + status;
+  const params = new URLSearchParams(window.location.search);
+  const debug = params.get('debug') === '1' ? D.create({
+    engine: E, story: S, initialTarget: params.get('target'), initialEnding: params.get('ending')
+  }) : null;
   let storage = null;
-  try { storage = window.sessionStorage; } catch (_) { /* The story still works in memory. */ }
-  const loaded = E.load(storage, S);
-  let state = loaded.state, storageAvailable = loaded.storageAvailable, recovered = loaded.recovered;
-  let migrated = !!loaded.migrated;
-  const navigation = N.create({ engine: E, story: S, storage, initialState: state, recovered });
-  state = navigation.current;
+  if (!debug) {
+    try { storage = window.sessionStorage; } catch (_) { /* The story still works in memory. */ }
+  }
+  const loaded = debug ? null : E.load(storage, S);
+  let storageAvailable = loaded?.storageAvailable, recovered = loaded?.recovered, migrated = !!loaded?.migrated;
+  const navigation = debug ? null : N.create({ engine: E, story: S, storage, initialState: loaded.state, recovered });
+  let state = (debug || navigation).current;
+  const RECEIPT_KEY = 'torott_hid_feedback_receipt_v1';
+  let receipt = debug ? null : loadReceipt();
+  let submitting = false, submissionFailed = false;
+  const sendingMessage = 'Válaszok küldése...';
+  const successMessage = 'A válaszaid sikeresen megérkeztek. Köszönjük, hogy végigjátszottad a történetet!';
+  const failureMessage = 'A válaszok beküldése nem sikerült. Kérjük, próbáld újra!';
+  const debugPanel = document.getElementById('debug-navigation');
+  const debugTarget = document.getElementById('debug-target');
+  if (debug) {
+    for (const target of debug.targets) {
+      const label = target === 'start' ? 'Kezdőlap' : target === 'reflection' ? 'Visszajelzés' :
+        /^R/.test(target) ? target + ' · ' + R[target].title : target + '. jelenet · ' + S.scenes[Number(target)].title;
+      debugTarget.add(new Option(label, target));
+    }
+    debugPanel.hidden = false;
+    debugTarget.addEventListener('change', () => jumpDebug(debugTarget.value));
+  }
   const HISTORY_MARKER = 'torott-hid-navigation-v2';
   let browserHistoryAvailable = true;
   const dialog = document.getElementById('reset-dialog');
@@ -197,11 +218,36 @@
       blocksHTML(S.scenes[7].blocks) + '<p>' + esc(A.ui.finish) + '</p></section><div class="actions">' +
       button('Tovább a visszajelzéshez', 'open-reflection-feedback') + button('Újrajátszom Nóra történetét', 'restart', true) + '</div>';
   }
-  function reflectionSaveMessage() {
-    return storageAvailable ? 'A visszajelzésed mentve.' : 'A visszajelzésed újratöltésig marad meg.';
+  function loadReceipt() {
+    try {
+      const saved = JSON.parse(storage.getItem(RECEIPT_KEY));
+      if (saved?.sessionId === navigation.runId && Array.isArray(saved.answers) && saved.answers.length === 3 &&
+          saved.answers.every(answer => typeof answer === 'string') && typeof saved.rating === 'string') return saved;
+    } catch (_) { /* The current session can still keep a receipt in memory. */ }
+    return null;
+  }
+  function feedbackStatus() {
+    if (debug) return 'Fejlesztői módban a beküldés ki van kapcsolva.';
+    if (submitting) return sendingMessage;
+    if (receipt) return successMessage;
+    return submissionFailed ? failureMessage : '';
+  }
+  function updateFeedbackForm(form) {
+    if (!form) return;
+    const locked = submitting || !!receipt;
+    form.querySelector('button[type="submit"]').disabled = !!debug || locked;
+    form.querySelectorAll('textarea').forEach((field, index) => {
+      field.readOnly = locked;
+      if (receipt) field.value = receipt.answers[index];
+    });
+    form.querySelector('.feedback-rating').disabled = locked;
+    if (receipt) {
+      form.querySelectorAll('[name="rating"]').forEach(option => { option.checked = option.value === receipt.rating; });
+    }
+    form.querySelector('.feedback-save-status').textContent = feedbackStatus();
   }
   function reflectionFeedbackScreen() {
-    const saved = state.reflectionFeedback;
+    const saved = receipt || state.reflectionFeedback;
     const fields = reflectionQuestions.map((question, index) => {
       const id = 'reflection-answer-' + (index + 1);
       return '<div class="feedback-field"><label for="' + id + '">' + esc(question) + '</label>' +
@@ -211,15 +257,17 @@
     const ratings = E.REFLECTION_RATINGS.map(rating => '<label><input type="radio" name="rating" value="' + esc(rating) + '"' +
       (saved && saved.rating === rating ? ' checked' : '') + '><span>' + esc(rating) + '</span></label>').join('');
     return '<header class="screen-heading"><h1 id="screen-title" tabindex="-1">Visszajelzés</h1></header>' +
-      '<form class="reflection-card reflection-feedback-form" id="visszajelzes">' + fields +
+      '<form class="reflection-card reflection-feedback-form" id="visszajelzes">' +
+      (debug ? '' : '<p class="feedback-intro">A tanári adatfogadó rendszer a válaszaidat és a döntési útvonaladat kapja meg. Kérjük, a válaszokba ne írj személyes adatot.</p>') + fields +
       '<fieldset class="feedback-rating"><legend>Mennyire volt számodra hasznos vagy elgondolkodtató ez a feladat?</legend>' +
       '<p>Opcionális</p><div class="feedback-rating-options">' + ratings + '</div></fieldset>' +
-      '<div class="actions"><button type="submit" class="btn btn-primary">Visszajelzés mentése</button></div>' +
-      '<p class="feedback-save-status" role="status">' + (saved ? reflectionSaveMessage() : '') + '</p></form>';
+      '<div class="actions"><button type="submit" class="btn btn-primary" disabled>Válaszok beküldése</button></div>' +
+      '<p class="feedback-save-status" role="status"></p></form>';
   }
   function updateNotice() {
     const note = document.getElementById('storage-note');
-    note.hidden = storageAvailable && !recovered && !migrated;
+    note.hidden = !!debug || (storageAvailable && !recovered && !migrated);
+    if (debug) return;
     note.textContent = !storageAvailable ? 'Ebben a böngészőben nem tudjuk menteni a haladásodat. A játék működik, de újratöltéskor elveszhet a munkamenet.' :
       recovered ? 'A korábbi mentés nem volt olvasható. Új történetet indítottunk.' :
       migrated ? 'A történet frissült. A korábbi döntéseidet megőriztük; innen az új változat szerint folytathatod.' : '';
@@ -227,8 +275,12 @@
   function render(moveFocus) {
     const views = { start: startScreen, scene: sceneScreen, feedback: feedbackScreen, ending: endingScreen, 'reflection-feedback': reflectionFeedbackScreen };
     main.innerHTML = views[state.view]();
-    document.querySelector('[data-action="screen-back"]').disabled = !historyArrowsEnabled || !navigation.canBack;
-    document.querySelector('[data-action="screen-forward"]').disabled = !historyArrowsEnabled || !navigation.canForward;
+    updateFeedbackForm(document.getElementById('visszajelzes'));
+    if (debug) {
+      debugTarget.value = debug.target;
+      debugPanel.querySelector('[data-action="screen-back"]').disabled = !debug.canBack;
+      debugPanel.querySelector('[data-action="screen-forward"]').disabled = !debug.canForward;
+    }
     main.dataset.view = state.view; main.dataset.scene = String(state.scene);
     if (state.view === 'ending') main.dataset.ending = E.ending(state); else delete main.dataset.ending;
     document.querySelectorAll('[data-app-version]').forEach(node => { node.textContent = 'v' + version; node.hidden = false; });
@@ -272,6 +324,27 @@
     }
     saveProgress();
   }
+  function showDebugState() {
+    const url = new URL(window.location.href);
+    url.searchParams.set('target', debug.target);
+    if (debug.target === 'reflection') url.searchParams.set('ending', E.ending(state));
+    else url.searchParams.delete('ending');
+    url.hash = debug.target === 'reflection' ? 'visszajelzes' : '';
+    try { window.history.replaceState(null, '', url); } catch (_) { /* Shortcuts still work in memory. */ }
+    render(true);
+  }
+  function jumpDebug(target) {
+    if (!debug.jump(target)) return;
+    closeOverlays();
+    state = debug.current;
+    showDebugState();
+  }
+  function moveDebug(delta) {
+    if (!debug.move(delta)) return;
+    closeOverlays();
+    state = debug.current;
+    showDebugState();
+  }
   function restoreScreen(delta) {
     if (!navigation.move(delta)) return;
     closeOverlays();
@@ -286,8 +359,22 @@
     const next = E.transition(state, action, S);
     if (JSON.stringify(next) === JSON.stringify(state) && action.type !== 'RESTART') return;
     closeOverlays();
-    if (action.type === 'RESTART') navigation.restart();
-    else navigation.push(next);
+    if (debug) {
+      state = next;
+      if (next.view === 'start') debug.jump('start');
+      else if (next.view === 'ending') debug.jump(E.ending(next));
+      else if (next.view === 'reflection-feedback') debug.jump('reflection');
+      else debug.jump(String(next.scene));
+      showDebugState();
+      return;
+    }
+    if (action.type === 'RESTART') {
+      navigation.restart();
+      receipt = null;
+      submitting = false;
+      submissionFailed = false;
+      try { storage?.removeItem(RECEIPT_KEY); } catch (_) { /* The new run has a different ID. */ }
+    } else navigation.push(next);
     state = navigation.current;
     if (state.view !== 'start' || action.type === 'RESTART') recovered = false;
     migrated = false;
@@ -296,6 +383,7 @@
     render(true);
   }
   window.addEventListener('popstate', event => {
+    if (debug) return;
     if (restoreBrowserEntry(event.state)) {
       closeOverlays();
       state = navigation.current;
@@ -319,13 +407,13 @@
     else if (action === 'comic-zoom-in') setComicZoom(comicZoom + 0.5);
     else if (action === 'comic-zoom-out') setComicZoom(comicZoom - 0.5);
     else if (action === 'comic-zoom-reset') setComicZoom(1);
-    else if (action === 'screen-back' && historyArrowsEnabled) restoreScreen(-1);
-    else if (action === 'screen-forward' && historyArrowsEnabled) restoreScreen(1);
+    else if (action === 'screen-back' && debug) moveDebug(-1);
+    else if (action === 'screen-forward' && debug) moveDebug(1);
     else if (action === 'restart') { dialog.returnValue = 'cancel'; if (!dialog.open) dialog.showModal(); }
     else if (action === 'start') dispatch({ type: 'START' });
     else if (action === 'next') dispatch({ type: 'NEXT' });
     else if (action === 'open-reflection-feedback') {
-      if (navigation.canForward) restoreScreen(1);
+      if (navigation?.canForward) restoreScreen(1);
       else dispatch({ type: 'OPEN_REFLECTION_FEEDBACK' });
     }
     else if (action === 'select' && /^[A-E]$/.test(control.dataset.value || '')) dispatch({ type: 'SELECT', value: control.dataset.value });
@@ -334,12 +422,16 @@
     const form = event.target.form;
     if (!form || form.id !== 'visszajelzes') return;
     event.target.setCustomValidity('');
-    form.querySelector('.feedback-save-status').textContent = '';
+    if (submissionFailed) {
+      submissionFailed = false;
+      updateFeedbackForm(form);
+    }
   });
-  main.addEventListener('submit', event => {
+  main.addEventListener('submit', async event => {
     const form = event.target;
     if (form.id !== 'visszajelzes') return;
     event.preventDefault();
+    if (debug || submitting || receipt || !form.reportValidity()) return;
     const blank = Array.from(form.querySelectorAll('textarea')).find(field => !field.value.trim());
     if (blank) {
       blank.setCustomValidity('Kérjük, válaszolj erre a kérdésre.');
@@ -351,11 +443,32 @@
       type: 'SUBMIT_REFLECTION_FEEDBACK',
       value: { answers: data.getAll('answer'), rating: data.get('rating') || '' }
     }, S);
+    const sessionId = navigation.runId;
+    const draft = next.reflectionFeedback;
+    if (!draft) return;
+    const payload = F.buildPayload({
+      sessionId, ending: E.ending(next), ...draft, decisions: next.decisions, version: window.TorottHidVersion.version
+    });
     navigation.replace(next);
     state = navigation.current;
+    submitting = true;
+    submissionFailed = false;
     saveProgress();
     updateNotice();
-    form.querySelector('.feedback-save-status').textContent = reflectionSaveMessage();
+    updateFeedbackForm(form);
+    try {
+      await F.submit(payload);
+      if (navigation.runId !== sessionId) return;
+      receipt = { sessionId, ...draft };
+      try { storage?.setItem(RECEIPT_KEY, JSON.stringify(receipt)); } catch (_) { /* Keep the receipt in memory. */ }
+    } catch (_) {
+      if (navigation.runId === sessionId) submissionFailed = true;
+    } finally {
+      if (navigation.runId === sessionId) {
+        submitting = false;
+        updateFeedbackForm(document.getElementById('visszajelzes'));
+      }
+    }
   });
   dialog.addEventListener('close', () => { if (dialog.returnValue === 'restart') dispatch({ type: 'RESTART' }); });
   dialog.addEventListener('keydown', event => {
@@ -364,6 +477,6 @@
     if (event.shiftKey && document.activeElement === buttons[0]) { event.preventDefault(); buttons[buttons.length - 1].focus(); }
     else if (!event.shiftKey && document.activeElement === buttons[buttons.length - 1]) { event.preventDefault(); buttons[0].focus(); }
   });
-  initializeBrowserHistory();
+  if (!debug) initializeBrowserHistory();
   render(false);
 })();

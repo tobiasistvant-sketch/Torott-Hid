@@ -96,7 +96,7 @@ test('A CSS/JS gyorsítótár-azonosítója a tényleges fájltartalomhoz kötő
   const html = fs.readFileSync(path.join(project, 'index.html'), 'utf8');
   const version = require('../package.json').version;
   const assets = [...html.matchAll(/(?:src|href)="((?:js|css)\/[^"?]+)\?v=([^"]+)"/g)];
-  assert.equal(assets.length, 10);
+  assert.equal(assets.length, 12);
   for (const [, relative, cacheKey] of assets) {
     const hash = crypto.createHash('sha256').update(fs.readFileSync(path.join(project, relative))).digest('hex').slice(0, 12);
     assert.equal(cacheKey, version + '-' + hash, relative);

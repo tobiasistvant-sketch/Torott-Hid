@@ -45,8 +45,8 @@ for (const number of [5, 6]) for (const letter of number === 5 ? ['A', 'B', 'C',
 async function phase(page, view, scene) {
   await expect(main(page)).toHaveAttribute('data-view', view);
   await expect(main(page)).toHaveAttribute('data-scene', String(scene));
-  await expect(action(page, 'screen-back')).toBeVisible();
-  await expect(action(page, 'screen-forward')).toBeVisible();
+  await expect(action(page, 'screen-back')).toBeHidden();
+  await expect(action(page, 'screen-forward')).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 }
 function snapshotAt(number, decisions = {}, view = 'scene') {
@@ -170,8 +170,8 @@ for (const fourth of ['A', 'B', 'C', 'D']) for (const fifth of ['A', 'B', 'C', '
     const activeSixth = fifth === 'D' ? ['D', 'E'] : ['A', 'B', 'C', 'D', 'E'];
     for (const sixth of activeSixth) await test.step('J4/' + fourth + ' → J5/' + fifth + ' → J6/' + sixth, async () => {
       if (sixth !== activeSixth[0]) {
-        await action(page, 'screen-back').click(); await phase(page, 'feedback', 6);
-        await action(page, 'screen-back').click(); await phase(page, 'scene', 6);
+        await page.goBack(); await phase(page, 'feedback', 6);
+        await page.goBack(); await phase(page, 'scene', 6);
         expect(await saved(page)).toEqual(sixthState);
       }
       await expect(main(page).locator('button.choice-card')).toHaveCount(5);
@@ -210,17 +210,17 @@ for (const fourth of ['A', 'B', 'C', 'D']) for (const fifth of ['A', 'B', 'C', '
   });
 }
 
-for (const colorScheme of ['light', 'dark']) test('v1.2: pontos verzió és státusz, olvasható, nem félkövér szerzői lábléc (' + colorScheme + ')', async ({ page }) => {
+for (const colorScheme of ['light', 'dark']) test('v1.3.0: pontos verzió és státusz, olvasható, nem félkövér szerzői lábléc (' + colorScheme + ')', async ({ page }) => {
   await page.emulateMedia({ colorScheme });
   await page.goto('/');
   await phase(page, 'start', 0);
-  for (const version of await page.locator('[data-app-version]').allTextContents()) expect(version).toBe('v1.2');
-  await expect(page).toHaveTitle(/A Törött híd.*v1\.2.*Fejlesztés alatt/);
+  for (const version of await page.locator('[data-app-version]').allTextContents()) expect(version).toBe('v1.3.0');
+  await expect(page).toHaveTitle(/A Törött híd.*v1\.3\.0.*Fejlesztés alatt/);
   await expect(page.locator('body')).not.toContainText(/demó|demo|v0\.0\.[234]/i);
   const credits = page.locator('.app-footer .footer-credits');
-  await expect(credits.locator('p')).toHaveText(['Koncepció és fejlesztés: Tóbiás István Tamás', 'MI-támogatott fejlesztés · v1.2 · Fejlesztés alatt']);
+  await expect(credits.locator('p')).toHaveText(['Koncepció és fejlesztés: Tóbiás István Tamás', 'MI-támogatott fejlesztés · v1.3.0 · Fejlesztés alatt']);
   await expect(page.locator('.app-footer')).toContainText('XI. osztály · Református vallás');
-  await expect(page.locator('.app-footer')).toContainText('Nincs pontozás. A döntéseid ezen a böngészőlapon maradnak.');
+  await expect(page.locator('.app-footer')).toContainText('Nincs pontozás. A válaszokkal együtt a döntési útvonalad is eljut a tanári adatfogadó rendszerhez.');
   await expect(credits.locator('strong, b, button')).toHaveCount(0);
   const metrics = await credits.locator('p').evaluateAll(nodes => {
     const components = value => value.match(/[\d.]+/g).slice(0, 3).map(Number).map(channel => channel / 255);
@@ -294,7 +294,25 @@ test('v1.1: a hat híd képhibája mellett is működik a kezdés, az öt reflex
   }
 });
 
-test('A közös visszajelzés értékelés nélkül is menthető, visszalépés és újratöltés után is megmarad', async ({ page }) => {
+test('A reflexió sikertelenül beküldött válaszai megmaradnak, sikeres beküldés után a munkamenet lezárul', async ({ page }) => {
+  const requests = [];
+  let releaseFirstResponse;
+  const firstResponse = new Promise(resolve => { releaseFirstResponse = resolve; });
+  await page.route('https://**', route => route.abort());
+  await page.route(/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/, async route => {
+    const request = route.request();
+    requests.push({
+      method: request.method(),
+      contentType: request.headers()['content-type'],
+      payload: request.postDataJSON()
+    });
+    const accepted = requests.length > 1;
+    if (!accepted) await firstResponse;
+    await route.fulfill({
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      json: { success: accepted, message: accepted ? 'A reflexió sikeresen megérkezett.' : 'A beküldés sikertelen.' }
+    });
+  });
   const ending = snapshotAt(7, routes.R1.choices);
   await seed(page, ending);
   const openFeedback = () => main(page).getByRole('button', { name: 'Tovább a visszajelzéshez' }).click();
@@ -305,8 +323,15 @@ test('A közös visszajelzés értékelés nélkül is menthető, visszalépés 
     ['Mi segíthet abban, hogy egy kapcsolat ne siettetve, hanem biztonságosan épüljön újra?', 'A határok és a másik tempójának tisztelete.'],
     ['Mi a különbség a megbocsátás és a kibékülés között?', 'A kibéküléshez mindkét fél részvétele kell.']
   ];
+  const input = question => main(page).getByRole('textbox', { name: question });
+  const submit = main(page).getByRole('button', { name: 'Válaszok beküldése' });
+  const confirmation = main(page).getByText('A válaszaid sikeresen megérkeztek. Köszönjük, hogy végigjátszottad a történetet!', { exact: true });
+  const failure = main(page).getByText('A válaszok beküldése nem sikerült. Kérjük, próbáld újra!', { exact: true });
+  await submit.click();
+  await expect(input(answers[0][0])).toBeFocused();
+  expect(requests).toHaveLength(0);
   for (const [question, answer] of answers) {
-    const field = main(page).getByRole('textbox', { name: question });
+    const field = input(question);
     await expect(field).toHaveJSProperty('required', true);
     await field.fill(answer);
   }
@@ -314,34 +339,86 @@ test('A közös visszajelzés értékelés nélkül is menthető, visszalépés 
   for (const label of ['egyáltalán nem', 'kicsit', 'közepesen', 'nagyon', 'kiemelkedően']) {
     await expect(main(page).getByRole('radio', { name: label, exact: true })).not.toBeChecked();
   }
-  const save = main(page).getByRole('button', { name: 'Visszajelzés mentése' });
-  const confirmation = main(page).getByText('A visszajelzésed mentve.', { exact: true });
-  await save.click();
+  await input(answers[0][0]).fill('   ');
+  await submit.click();
+  await expect(input(answers[0][0])).toBeFocused();
+  expect(requests).toHaveLength(0);
+  await input(answers[0][0]).fill(answers[0][1]);
+  await submit.click();
+  try {
+    await expect(main(page).getByText('Válaszok küldése...', { exact: true })).toBeVisible();
+    await expect(submit).toBeDisabled();
+    await expect.poll(() => requests.length).toBe(1);
+    await submit.evaluate(button => button.form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  } finally {
+    releaseFirstResponse();
+  }
+  await expect(failure).toBeVisible();
+  await expect(submit).toBeEnabled();
+  expect(requests).toHaveLength(1);
+  await page.reload();
+  for (const [question, answer] of answers) await expect(input(question)).toHaveValue(answer);
+  await submit.click();
   await expect(confirmation).toBeVisible();
-
-  await action(page, 'screen-back').click();
+  expect(requests).toHaveLength(2);
+  expect(requests[0]).toEqual(requests[1]);
+  expect(requests[1]).toEqual({
+    method: 'POST',
+    contentType: expect.stringMatching(/^text\/plain;\s*charset=UTF-8$/i),
+    payload: {
+      sessionId: expect.stringMatching(/^[\w.-]{16,128}$/),
+      ending: 'R1',
+      reflection1: answers[0][1],
+      reflection2: answers[1][1],
+      reflection3: answers[2][1],
+      rating: '',
+      decisionPath: Object.entries(routes.R1.choices).map(([scene, choice]) => 'J' + scene + '-' + choice).join(' → '),
+      version: '1.3.0'
+    }
+  });
+  await expect(submit).toBeDisabled();
+  await page.goBack();
   await phase(page, 'ending', 7);
   await expect(main(page)).toHaveAttribute('data-ending', 'R1');
-  await action(page, 'screen-forward').click();
+  await page.goForward();
   await expect(page).toHaveURL(/#visszajelzes$/);
   await page.reload();
-  for (const [question, answer] of answers) await expect(main(page).getByRole('textbox', { name: question })).toHaveValue(answer);
-  const rating = main(page).getByRole('radio', { name: 'nagyon', exact: true });
-  await rating.check();
-  await save.click();
   await expect(confirmation).toBeVisible();
-  await page.reload();
-  await expect(rating).toBeChecked();
+  await expect(submit).toBeDisabled();
+  for (const [question, answer] of answers) {
+    await expect(input(question)).toHaveValue(answer);
+    await expect(input(question)).not.toBeEditable();
+  }
+  await submit.evaluate(button => button.form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  expect(requests).toHaveLength(2);
 
-  await action(page, 'screen-back').click();
+  await page.goBack();
   await phase(page, 'ending', 7);
   await action(page, 'restart').last().click();
   await page.locator('#reset-dialog button[value="restart"]').click();
   await phase(page, 'start', 0);
   await seed(page, ending);
   await openFeedback();
-  for (const [question] of answers) await expect(main(page).getByRole('textbox', { name: question })).toHaveValue('');
-  await expect(rating).not.toBeChecked();
+  for (const [question] of answers) await expect(input(question)).toHaveValue('');
+  await expect(main(page).getByRole('radio', { name: 'nagyon', exact: true })).not.toBeChecked();
+  await expect(submit).toBeEnabled();
+});
+
+test('A reflexió hálózati hibánál is megtartja a szöveges értékelést', async ({ page }) => {
+  await page.route('https://**', route => route.abort());
+  await seed(page, snapshotAt(7, routes.R3.choices));
+  await main(page).getByRole('button', { name: 'Tovább a visszajelzéshez' }).click();
+  const textFields = main(page).getByRole('textbox');
+  for (const [index, field] of (await textFields.all()).entries()) await field.fill('Próbaválasz ' + (index + 1));
+  const rating = main(page).getByRole('radio', { name: 'nagyon', exact: true });
+  await rating.check();
+  const submit = main(page).getByRole('button', { name: 'Válaszok beküldése' });
+  await submit.click();
+  await expect(main(page).getByText('A válaszok beküldése nem sikerült. Kérjük, próbáld újra!', { exact: true })).toBeVisible();
+  await expect(submit).toBeEnabled();
+  await page.reload();
+  await expect(rating).toBeChecked();
+  await expect(textFields.first()).toHaveValue('Próbaválasz 1');
 });
 
 test('v1.1: régi, el nem küldött J5D mentése nem válik visszamenőleg közzététellé', async ({ page }) => {
@@ -390,7 +467,7 @@ test('v1.1: billentyűzetes J5D, újratöltés, Vissza/Előre és tiszta újraj�
   expect((await saved(page)).publications).toEqual({});
   await page.goForward(); await phase(page, 'feedback', 5);
   expect(await saved(page)).toEqual(published);
-  await action(page, 'screen-back').focus(); await page.keyboard.press('Enter');
+  await page.goBack();
   await phase(page, 'scene', 5);
   await page.locator('#choice-C').focus(); await page.keyboard.press('Space');
   await phase(page, 'feedback', 5);

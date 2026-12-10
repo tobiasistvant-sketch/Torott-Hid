@@ -41,8 +41,6 @@ const COMMON = { 3: '03_jelenet_kozosen_nyito_kepregeny.webp', 4: '04_kozos_bocs
 async function phase(page, view, scene) {
   await expect(main(page)).toHaveAttribute('data-view', view);
   await expect(main(page)).toHaveAttribute('data-scene', String(scene));
-  await expect(action(page, 'screen-back')).toBeVisible();
-  await expect(action(page, 'screen-forward')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 }
 async function begin(page) {
@@ -201,15 +199,15 @@ for (const item of BRANCHES) test('J–08/J–09/J–12: a ' + item.scene + '/' 
 
 test('A 2., 3. és 4. döntés visszalépéses módosítása frissíti a monológot, képet és határállapotot, újratöltés után is', async ({ page }) => {
   await throughTwo(page, 'B');
-  await action(page, 'screen-back').click(); await phase(page, 'feedback', 2);
-  await action(page, 'screen-back').click(); await phase(page, 'scene', 2);
+  await page.goBack(); await phase(page, 'feedback', 2);
+  await page.goBack(); await phase(page, 'scene', 2);
   await select(page, 2, 'D'); await next(page, 3);
   await expect(main(page)).toContainText(MONO3.D);
   await expect(main(page)).not.toContainText(MONO3.B);
   await select(page, 3, 'C'); await loaded(page, '03C_beszelgetes_elutasitasa_kovetkezmeny.webp'); await next(page, 4);
   await expect(main(page)).toContainText(MONO4.C);
-  await action(page, 'screen-back').click(); await phase(page, 'feedback', 3);
-  await action(page, 'screen-back').click(); await phase(page, 'scene', 3);
+  await page.goBack(); await phase(page, 'feedback', 3);
+  await page.goBack(); await phase(page, 'scene', 3);
   await select(page, 3, 'D'); await loaded(page, '03D_fenyegetes_kovetkezmeny.webp'); await next(page, 4);
   await expect(main(page)).toContainText(MONO4.D);
   await expect(main(page)).not.toContainText(MONO4.C);
@@ -221,7 +219,7 @@ test('A 2., 3. és 4. döntés visszalépéses módosítása frissíti a monoló
   await page.goForward(); await phase(page, 'scene', 4); await loaded(page, COMMON[4]);
   await select(page, 4, 'D'); await loaded(page, '04D_ne_irj_tobbet_JOVAHAGYOTT.webp');
   expect(engine.facts(await saved(page)).noContact).toBe(true);
-  await action(page, 'screen-back').click(); await phase(page, 'scene', 4);
+  await page.goBack(); await phase(page, 'scene', 4);
   await select(page, 4, 'A'); await loaded(page, '04A_fajdalom_es_felelosseg.webp');
   expect(engine.facts(await saved(page)).noContact).toBe(false);
   await next(page, 5);

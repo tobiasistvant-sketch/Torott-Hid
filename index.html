@@ -4,18 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#052738">
-  <meta name="description" content="A Törött híd: interaktív erkölcsi döntéstörténet a haragról, a megbocsátásról és a bizalomról. v1.2 · Fejlesztés alatt.">
-  <title>A Törött híd · v1.2 · Fejlesztés alatt</title>
-  <link rel="stylesheet" href="css/styles.css?v=1.2.0-7fba3593f61f">
-  <script src="js/story.js?v=1.2.0-39f870a427ea" defer></script>
-  <script src="js/adaptations.js?v=1.2.0-40b447cb7008" defer></script>
-  <script src="js/reflections.js?v=1.2.0-176284c89e48" defer></script>
-  <script src="js/engine.js?v=1.2.0-8a75f876bc77" defer></script>
-  <script src="js/navigation.js?v=1.2.0-1666a22b9ea4" defer></script>
-  <script src="js/version.js?v=1.2.0-28ab24c00469" defer></script>
-  <script src="js/comics.js?v=1.2.0-6400702b3625" defer></script>
-  <script src="js/revisions.js?v=1.2.0-738993f2a78e" defer></script>
-  <script src="js/app.js?v=1.2.0-a9f1b56567e6" defer></script>
+  <meta name="description" content="A Törött híd: interaktív erkölcsi döntéstörténet a haragról, a megbocsátásról és a bizalomról. v1.3.0 · Fejlesztés alatt.">
+  <title>A Törött híd · v1.3.0 · Fejlesztés alatt</title>
+  <link rel="stylesheet" href="css/styles.css?v=1.3.0-9cff52f715a9">
+  <script src="js/story.js?v=1.3.0-39f870a427ea" defer></script>
+  <script src="js/adaptations.js?v=1.3.0-40b447cb7008" defer></script>
+  <script src="js/reflections.js?v=1.3.0-176284c89e48" defer></script>
+  <script src="js/engine.js?v=1.3.0-8a75f876bc77" defer></script>
+  <script src="js/navigation.js?v=1.3.0-1666a22b9ea4" defer></script>
+  <script src="js/version.js?v=1.3.0-eb5cc6947da6" defer></script>
+  <script src="js/comics.js?v=1.3.0-6400702b3625" defer></script>
+  <script src="js/revisions.js?v=1.3.0-738993f2a78e" defer></script>
+  <script src="js/debug.js?v=1.3.0-66c495e43c70" defer></script>
+  <script src="js/feedback.js?v=1.3.0-27f765c2b533" defer></script>
+  <script src="js/app.js?v=1.3.0-b7e367e6cdaf" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Ugrás a történethez</a>
@@ -31,21 +33,24 @@
       <nav class="chapter-nav" aria-label="A történet jelenetei"><ol id="chapters"></ol></nav>
       <div id="progress" class="progress-track" role="progressbar" aria-label="Haladás a történetben" aria-valuemin="0" aria-valuemax="8" aria-valuenow="0"><div id="progress-fill" class="progress-fill"></div></div>
     </header>
-    <nav class="screen-navigation" data-history-arrows-enabled="true" aria-label="Navigáció a már meglátogatott képernyők között">
-      <button type="button" class="btn btn-secondary" data-action="screen-back" disabled>← Előző képernyő</button>
-      <button type="button" class="btn btn-secondary" data-action="screen-forward" disabled>Következő képernyő →</button>
+    <nav class="screen-navigation" id="debug-navigation" aria-label="Fejlesztői navigáció" hidden>
+      <label class="debug-target" for="debug-target">Fejlesztői mód
+        <select id="debug-target"></select>
+      </label>
+      <button type="button" class="btn btn-secondary" data-action="screen-back" disabled>← Előző jelenet</button>
+      <button type="button" class="btn btn-secondary" data-action="screen-forward" disabled>Következő jelenet →</button>
     </nav>
     <p id="storage-note" class="storage-notice" role="status" hidden></p>
     <main id="main-content" class="app-main" tabindex="-1"><p>A történet betöltése…</p></main>
     <noscript><p class="storage-notice">A játék használatához engedélyezd a JavaScript futtatását a böngésződben.</p></noscript>
     <footer class="app-footer">
-      <div class="footer-info"><span>XI. osztály · Református vallás</span><span>Nincs pontozás. A döntéseid ezen a böngészőlapon maradnak.</span></div>
-      <div class="footer-credits"><p>Koncepció és fejlesztés: Tóbiás István Tamás</p><p data-release-credit>MI-támogatott fejlesztés · v1.2 · Fejlesztés alatt</p></div>
+      <div class="footer-info"><span>XI. osztály · Református vallás</span><span>Nincs pontozás. A válaszokkal együtt a döntési útvonalad is eljut a tanári adatfogadó rendszerhez.</span></div>
+      <div class="footer-credits"><p>Koncepció és fejlesztés: Tóbiás István Tamás</p><p data-release-credit>MI-támogatott fejlesztés · v1.3.0 · Fejlesztés alatt</p></div>
     </footer>
   </div>
   <dialog id="reset-dialog" class="reset-dialog" aria-labelledby="reset-title" aria-describedby="reset-description">
     <h2 id="reset-title">Újrakezded a történetet?</h2>
-    <p id="reset-description">A mostani döntési útvonalad és a mentett visszajelzésed törlődik. Nóra története az elejéről indul újra.</p>
+    <p id="reset-description">A játékmenet és a válaszok ezen a lapon törlődnek. A már beküldött válaszokat a tanári rendszer megőrzi.</p>
     <form method="dialog" class="actions"><button value="cancel" class="btn btn-secondary" autofocus>Még folytatom</button><button value="restart" class="btn btn-primary">Újrakezdem</button></form>
   </dialog>
   <dialog id="comic-dialog" class="comic-dialog" aria-labelledby="comic-title">
