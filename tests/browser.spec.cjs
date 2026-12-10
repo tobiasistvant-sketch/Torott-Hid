@@ -65,9 +65,8 @@ async function ending(page, id, route) {
     await expect(active(page)).toContainText(verse.reference);
     for (const paragraph of verse.explanation.paragraphs) await expect(active(page)).toContainText(paragraph);
   }
-  await expect(page.locator('.question-list li')).toHaveCount(2);
-  await expect(page.locator('.question-list')).toContainText('Mit jelképezhet a híd Nóra és Áron történetében?');
-  await expect(page.locator('.question-list')).toContainText(bridgeQuestions[id]);
+  await expect(active(page).locator('.question-list')).toHaveCount(0);
+  await expect(active(page).getByRole('button', { name: 'Tovább a visszajelzéshez' })).toBeVisible();
   await expect(page.locator('.route-list li')).toHaveCount(6);
   for (let number = 1; number <= 6; number++) await expect(page.locator('.route-list')).toContainText(choice(number, route[number - 1]).label);
   await expect(page.locator('#progress')).toHaveAttribute('aria-valuenow', '8');
@@ -81,13 +80,6 @@ async function noDirectAronMessage(page) {
   await expect(direct).toHaveCount(0);
   await expect(active(page)).not.toContainText('Szóltam Lilinek, hogy nem lett volna szabad továbbadni. Ha szeretnéd, nyilvánosan is vállalom, hogy tőlem indult.');
 }
-const bridgeQuestions = {
-  R1: 'Mit mutat a képen az, hogy mindketten elindultak a másik felé? Elég-e egy bocsánatkérés a bizalom helyreállításához?',
-  R2: 'Miért állhatnak meg a szereplők egy félig megjavított híd két végén? Mi segíthet abban, hogy a kapcsolat ne siettetve, hanem biztonságosan alakuljon?',
-  R3: 'Ha a híd járható, miért dönthetnek mégis a külön út mellett? Miben különbözik a megbocsátás a kibéküléstől?',
-  R4: 'Mit jelenthet a lezárt kapu? Mikor fontos elfogadni a másik ember által kijelölt határt?',
-  R5: 'Milyen döntések vezettek a híd összeomlásához? Minden összeomlott hidat újjá kell építeni?'
-};
 const routes = [
   { id: 'R1', route: ['C', 'B', 'A', 'A', 'A', 'A'] },
   // The same final A has a different result when earlier repair stays uncertain.
@@ -112,6 +104,9 @@ for (const { id, route } of routes) {
     }
     await page.reload(); await ending(page, id, route);
     expect(await state(page)).toEqual(saved);
+    await active(page).getByRole('button', { name: 'Tovább a visszajelzéshez' }).click();
+    await expect(page).toHaveURL(/#visszajelzes$/);
+    await expect(active(page).getByRole('heading', { name: 'Visszajelzés', exact: true })).toBeVisible();
     expect(errors).toEqual([]); expect(outside).toEqual([]);
   });
 }

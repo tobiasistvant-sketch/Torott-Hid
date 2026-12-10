@@ -38,6 +38,11 @@
   const heading = (eyebrow, title) => '<header class="screen-heading"><p class="eyebrow">' + esc(eyebrow) + '</p><h1 id="screen-title" tabindex="-1">' + esc(title) + '</h1></header>';
   const scene = () => S.scenes[state.scene];
   const choiceFor = (number, id) => Object.assign({}, S.scenes[number].choices.find(choice => choice.id === id), (U.choiceOverrides[number] || {})[id]);
+  const reflectionQuestions = [
+    'Mit tanultál ebből a történetből?',
+    'Mi segíthet abban, hogy egy kapcsolat ne siettetve, hanem biztonságosan épüljön újra?',
+    'Mi a különbség a megbocsátás és a kibékülés között?'
+  ];
   function blocksHTML(blocks) {
     return blocks.map(block => {
       const speakerName = ({ 'Osztálytárs 1': 'Lara', 'Osztálytárs 2': 'Niki' })[block.speaker] || block.speaker || (block.type === 'thought' ? 'Nóra' : '');
@@ -184,14 +189,33 @@
   }
   function endingScreen() {
     const ending = E.ending(state), item = R[ending];
-    const questions = [U.endingQuestions.common, U.endingQuestions.byEnding[ending]];
     return '<header class="ending-header"><p class="eyebrow">7. jelenet · A híd állapota</p><h1 id="screen-title" tabindex="-1">' + esc(item.title) + '</h1><p class="ending-subtitle">' + esc(item.subtitle) + '</p>' + bridgeHTML(ending) + '</header>' +
       '<section class="reflection-card"><h2>Mi történt a te történetedben?</h2>' + paras(U.summary(state, A.summary(state, E), E)) + '<blockquote class="reflection-quote">' + esc(item.quote) + '</blockquote></section>' +
       '<section class="reflection-card"><h2>Mit tanulhatunk ebből?</h2>' + paras(item.moral) + '</section>' +
       '<section class="reflection-card"><h2>Bibliai iránytű</h2><div class="scripture-list">' + item.scriptures.map(verse => '<article><h3>' + esc(verse.reference) + ' – ' + esc(verse.label) + '</h3><details class="scripture-verse"><summary aria-label="Az igevers elolvasása: ' + esc(verse.reference) + '">Az igevers elolvasása</summary><blockquote class="scripture-quote">' + esc(verse.quote) + '</blockquote></details>' + paras(verse.explanation.paragraphs) + '</article>').join('') + '</div></section>' +
-      '<section class="reflection-card"><h2>Gondolkodj el!</h2><ol class="question-list">' + questions.map(question => '<li>' + esc(question) + '</li>').join('') + '</ol></section>' +
       '<section class="reflection-card"><details class="route-details"><summary>A döntési útvonalad</summary>' + historyHTML() + '</details></section><section class="ending-narration">' +
-      blocksHTML(S.scenes[7].blocks) + '<p>' + esc(A.ui.finish) + '</p></section><div class="actions">' + button('Újrajátszom Nóra történetét', 'restart', true) + '</div>';
+      blocksHTML(S.scenes[7].blocks) + '<p>' + esc(A.ui.finish) + '</p></section><div class="actions">' +
+      button('Tovább a visszajelzéshez', 'open-reflection-feedback') + button('Újrajátszom Nóra történetét', 'restart', true) + '</div>';
+  }
+  function reflectionSaveMessage() {
+    return storageAvailable ? 'A visszajelzésed mentve.' : 'A visszajelzésed újratöltésig marad meg.';
+  }
+  function reflectionFeedbackScreen() {
+    const saved = state.reflectionFeedback;
+    const fields = reflectionQuestions.map((question, index) => {
+      const id = 'reflection-answer-' + (index + 1);
+      return '<div class="feedback-field"><label for="' + id + '">' + esc(question) + '</label>' +
+        '<textarea id="' + id + '" name="answer" rows="3" maxlength="' + E.REFLECTION_ANSWER_LIMIT + '" required>' +
+        esc(saved ? saved.answers[index] : '') + '</textarea></div>';
+    }).join('');
+    const ratings = E.REFLECTION_RATINGS.map(rating => '<label><input type="radio" name="rating" value="' + esc(rating) + '"' +
+      (saved && saved.rating === rating ? ' checked' : '') + '><span>' + esc(rating) + '</span></label>').join('');
+    return '<header class="screen-heading"><h1 id="screen-title" tabindex="-1">Visszajelzés</h1></header>' +
+      '<form class="reflection-card reflection-feedback-form" id="visszajelzes">' + fields +
+      '<fieldset class="feedback-rating"><legend>Mennyire volt számodra hasznos vagy elgondolkodtató ez a feladat?</legend>' +
+      '<p>Opcionális</p><div class="feedback-rating-options">' + ratings + '</div></fieldset>' +
+      '<div class="actions"><button type="submit" class="btn btn-primary">Visszajelzés mentése</button></div>' +
+      '<p class="feedback-save-status" role="status">' + (saved ? reflectionSaveMessage() : '') + '</p></form>';
   }
   function updateNotice() {
     const note = document.getElementById('storage-note');
@@ -201,7 +225,7 @@
       migrated ? 'A történet frissült. A korábbi döntéseidet megőriztük; innen az új változat szerint folytathatod.' : '';
   }
   function render(moveFocus) {
-    const views = { start: startScreen, scene: sceneScreen, feedback: feedbackScreen, ending: endingScreen };
+    const views = { start: startScreen, scene: sceneScreen, feedback: feedbackScreen, ending: endingScreen, 'reflection-feedback': reflectionFeedbackScreen };
     main.innerHTML = views[state.view]();
     document.querySelector('[data-action="screen-back"]').disabled = !historyArrowsEnabled || !navigation.canBack;
     document.querySelector('[data-action="screen-forward"]').disabled = !historyArrowsEnabled || !navigation.canForward;
@@ -211,7 +235,7 @@
     document.querySelector('[data-release-credit]').textContent = 'MI-támogatott fejlesztés · v' + version + ' · ' + status;
     document.querySelector('.restart-button').hidden = state.view === 'start';
     document.getElementById('chapters').innerHTML = S.scenes.map(item => '<li class="' + (state.view !== 'start' && item.id === state.scene ? 'current' : item.id < state.scene ? 'done' : '') + '"' + (state.view !== 'start' && item.id === state.scene ? ' aria-current="step"' : '') + ' aria-label="' + esc(item.id + '. ' + item.title) + '"><span class="chapter-number">' + item.id + '</span><span class="chapter-label">' + esc(item.title) + '</span></li>').join('');
-    const value = state.view === 'ending' ? 8 : state.view === 'start' ? 0 : state.scene + (state.view === 'feedback' ? 1 : 0);
+    const value = state.scene === 7 ? 8 : state.view === 'start' ? 0 : state.scene + (state.view === 'feedback' ? 1 : 0);
     const progress = document.getElementById('progress');
     progress.setAttribute('aria-valuenow', String(value)); progress.setAttribute('aria-valuetext', state.view === 'start' ? 'A történet kezdete' : state.scene + '. jelenet: ' + scene().title);
     document.getElementById('progress-fill').style.width = value / 8 * 100 + '%';
@@ -227,11 +251,12 @@
     const navigationSaved = navigation.save();
     storageAvailable = gameSaved && navigationSaved;
   }
-  function writeBrowserEntry(entryId, replace) {
+  function writeBrowserEntry(entryId, replace, view = state.view) {
     if (!browserHistoryAvailable) return;
     try {
       const entry = { app: HISTORY_MARKER, runId: navigation.runId, entryId };
-      const url = window.location.pathname + window.location.search + '#th-screen-' + navigation.runId + '-' + entryId;
+      const hash = view === 'reflection-feedback' ? '#visszajelzes' : '#th-screen-' + navigation.runId + '-' + entryId;
+      const url = window.location.pathname + window.location.search + hash;
       window.history[replace ? 'replaceState' : 'pushState'](entry, '', url);
     } catch (_) { browserHistoryAvailable = false; }
   }
@@ -243,7 +268,7 @@
     else {
       // A legacy save has no screen trail in browser history. Seed its reachable
       // past once; a reload of an existing app entry never duplicates it.
-      navigation.trail.slice(0, navigation.position + 1).forEach((entry, index) => writeBrowserEntry(entry.id, index === 0));
+      navigation.trail.slice(0, navigation.position + 1).forEach((entry, index) => writeBrowserEntry(entry.id, index === 0, entry.snapshot.view));
     }
     saveProgress();
   }
@@ -299,7 +324,38 @@
     else if (action === 'restart') { dialog.returnValue = 'cancel'; if (!dialog.open) dialog.showModal(); }
     else if (action === 'start') dispatch({ type: 'START' });
     else if (action === 'next') dispatch({ type: 'NEXT' });
+    else if (action === 'open-reflection-feedback') {
+      if (navigation.canForward) restoreScreen(1);
+      else dispatch({ type: 'OPEN_REFLECTION_FEEDBACK' });
+    }
     else if (action === 'select' && /^[A-E]$/.test(control.dataset.value || '')) dispatch({ type: 'SELECT', value: control.dataset.value });
+  });
+  main.addEventListener('input', event => {
+    const form = event.target.form;
+    if (!form || form.id !== 'visszajelzes') return;
+    event.target.setCustomValidity('');
+    form.querySelector('.feedback-save-status').textContent = '';
+  });
+  main.addEventListener('submit', event => {
+    const form = event.target;
+    if (form.id !== 'visszajelzes') return;
+    event.preventDefault();
+    const blank = Array.from(form.querySelectorAll('textarea')).find(field => !field.value.trim());
+    if (blank) {
+      blank.setCustomValidity('Kérjük, válaszolj erre a kérdésre.');
+      blank.reportValidity();
+      return;
+    }
+    const data = new FormData(form);
+    const next = E.transition(state, {
+      type: 'SUBMIT_REFLECTION_FEEDBACK',
+      value: { answers: data.getAll('answer'), rating: data.get('rating') || '' }
+    }, S);
+    navigation.replace(next);
+    state = navigation.current;
+    saveProgress();
+    updateNotice();
+    form.querySelector('.feedback-save-status').textContent = reflectionSaveMessage();
   });
   dialog.addEventListener('close', () => { if (dialog.returnValue === 'restart') dispatch({ type: 'RESTART' }); });
   dialog.addEventListener('keydown', event => {

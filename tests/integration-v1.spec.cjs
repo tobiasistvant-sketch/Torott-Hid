@@ -9,7 +9,6 @@ const routes = require('./routes.json');
 const KEY = engine.STORAGE_KEY;
 const NAV_KEY = require('../js/navigation.js').STORAGE_KEY;
 const documentText = fs.readFileSync(path.join(__dirname, '../docs/02_szovegfrissitesek_0.0.4_TELJES.md'), 'utf8');
-const reflectionText = fs.readFileSync(path.join(__dirname, '../docs/04_R_reflexios_kerdesek.md'), 'utf8');
 const main = page => page.locator('#main-content');
 const action = (page, name) => page.locator(`[data-action="${name}"]`);
 const saved = page => page.evaluate(key => JSON.parse(sessionStorage.getItem(key)), KEY);
@@ -28,8 +27,8 @@ const FEEDBACK_FILES = {
   6: { A: '06A_ujrakezdes.webp', B: '06B_bizonytalan_kozeledes.webp', C: '06C_megbocsatas_kulon_utak.webp', D: '06D_szemelyes_kapcsolat_lezarasa.webp', E: '06E_nyilvanos_szembesites.webp' }
 };
 // Read the independent approved manuscript, not the renderer's branch maps.
-function section(start, text = documentText) {
-  const lines = text.split(/\r?\n/), index = lines.findIndex(line => line.startsWith(start));
+function section(start) {
+  const lines = documentText.split(/\r?\n/), index = lines.findIndex(line => line.startsWith(start));
   if (index < 0) throw new Error('Missing approved document section: ' + start);
   const next = lines.findIndex((line, number) => number > index && /^#{1,2} /.test(line));
   return lines.slice(index + 1, next < 0 ? lines.length : next).join('\n');
@@ -42,7 +41,6 @@ for (const number of [5, 6]) for (const letter of number === 5 ? ['A', 'B', 'C',
   const approved = section(prefix).split('**Eltávolítandó')[0];
   DIALOGUES[number][letter] = Array.from(approved.matchAll(/„([^”]+)”/g), match => match[1]);
 }
-const QUESTIONS = Object.fromEntries(Object.keys(END_FILES).map(id => [id, section('## ' + id + ' –', reflectionText).split('\n').filter(line => line.trim() && !line.startsWith('**')).join('\n')]));
 
 async function phase(page, view, scene) {
   await expect(main(page)).toHaveAttribute('data-view', view);
@@ -199,10 +197,12 @@ for (const fourth of ['A', 'B', 'C', 'D']) for (const fifth of ['A', 'B', 'C', '
       await expect(main(page)).toHaveAttribute('data-ending', outcome);
       await bridge(page, outcome);
       await expect(main(page).locator('.comic')).toHaveCount(0);
-      await expect(main(page).locator('.question-list')).toContainText('Mit jelképezhet a híd Nóra és Áron történetében?');
-      await expect(main(page).locator('.question-list')).toContainText(QUESTIONS[outcome]);
+      await expect(main(page).locator('.question-list')).toHaveCount(0);
+      const feedbackButton = main(page).getByRole('button', { name: 'Tovább a visszajelzéshez' });
+      await expect(feedbackButton).toBeVisible();
+      const feedbackAction = await feedbackButton.getAttribute('data-action');
       const actions = await main(page).locator('[data-action]').evaluateAll(nodes => nodes.map(node => node.dataset.action));
-      expect(actions).toEqual(['restart']);
+      expect(actions.filter(item => item !== feedbackAction)).toEqual(['restart']);
       await expect(main(page)).not.toContainText('A tervezetet nem tetted közzé.');
       await expect(main(page)).not.toContainText('A közzétételt megerősítetted.');
       expect((await saved(page)).publications).toEqual(actual.publications);
@@ -210,15 +210,15 @@ for (const fourth of ['A', 'B', 'C', 'D']) for (const fifth of ['A', 'B', 'C', '
   });
 }
 
-for (const colorScheme of ['light', 'dark']) test('v1.1: pontos státusz és diszkrét, olvasható, nem félkövér szerzői lábléc (' + colorScheme + ')', async ({ page }) => {
+for (const colorScheme of ['light', 'dark']) test('v1.2: pontos verzió és státusz, olvasható, nem félkövér szerzői lábléc (' + colorScheme + ')', async ({ page }) => {
   await page.emulateMedia({ colorScheme });
   await page.goto('/');
   await phase(page, 'start', 0);
-  for (const version of await page.locator('[data-app-version]').allTextContents()) expect(version).toBe('v1.1');
-  await expect(page).toHaveTitle(/A Törött híd.*v1\.1.*Fejlesztés alatt/);
+  for (const version of await page.locator('[data-app-version]').allTextContents()) expect(version).toBe('v1.2');
+  await expect(page).toHaveTitle(/A Törött híd.*v1\.2.*Fejlesztés alatt/);
   await expect(page.locator('body')).not.toContainText(/demó|demo|v0\.0\.[234]/i);
   const credits = page.locator('.app-footer .footer-credits');
-  await expect(credits.locator('p')).toHaveText(['Koncepció és fejlesztés: Tóbiás István Tamás', 'MI-támogatott fejlesztés · v1.1 · Fejlesztés alatt']);
+  await expect(credits.locator('p')).toHaveText(['Koncepció és fejlesztés: Tóbiás István Tamás', 'MI-támogatott fejlesztés · v1.2 · Fejlesztés alatt']);
   await expect(page.locator('.app-footer')).toContainText('XI. osztály · Református vallás');
   await expect(page.locator('.app-footer')).toContainText('Nincs pontozás. A döntéseid ezen a böngészőlapon maradnak.');
   await expect(credits.locator('strong, b, button')).toHaveCount(0);
@@ -289,9 +289,59 @@ test('v1.1: a hat híd képhibája mellett is működik a kezdés, az öt reflex
     const frame = main(page).locator('.bridge-illustration');
     await expect(frame).toHaveAttribute('data-bridge-id', id);
     await expect(frame.locator('.bridge-fallback')).toBeVisible();
-    await expect(main(page).locator('.question-list')).toContainText(QUESTIONS[id]);
+    await expect(main(page).getByRole('button', { name: 'Tovább a visszajelzéshez' })).toBeEnabled();
     await expect(action(page, 'restart').last()).toBeEnabled();
   }
+});
+
+test('A közös visszajelzés értékelés nélkül is menthető, visszalépés és újratöltés után is megmarad', async ({ page }) => {
+  const ending = snapshotAt(7, routes.R1.choices);
+  await seed(page, ending);
+  const openFeedback = () => main(page).getByRole('button', { name: 'Tovább a visszajelzéshez' }).click();
+  await openFeedback();
+  await expect(page).toHaveURL(/#visszajelzes$/);
+  const answers = [
+    ['Mit tanultál ebből a történetből?', 'A bizalom újjáépítéséhez idő kell.'],
+    ['Mi segíthet abban, hogy egy kapcsolat ne siettetve, hanem biztonságosan épüljön újra?', 'A határok és a másik tempójának tisztelete.'],
+    ['Mi a különbség a megbocsátás és a kibékülés között?', 'A kibéküléshez mindkét fél részvétele kell.']
+  ];
+  for (const [question, answer] of answers) {
+    const field = main(page).getByRole('textbox', { name: question });
+    await expect(field).toHaveJSProperty('required', true);
+    await field.fill(answer);
+  }
+  await expect(main(page).getByText('Mennyire volt számodra hasznos vagy elgondolkodtató ez a feladat?')).toBeVisible();
+  for (const label of ['egyáltalán nem', 'kicsit', 'közepesen', 'nagyon', 'kiemelkedően']) {
+    await expect(main(page).getByRole('radio', { name: label, exact: true })).not.toBeChecked();
+  }
+  const save = main(page).getByRole('button', { name: 'Visszajelzés mentése' });
+  const confirmation = main(page).getByText('A visszajelzésed mentve.', { exact: true });
+  await save.click();
+  await expect(confirmation).toBeVisible();
+
+  await action(page, 'screen-back').click();
+  await phase(page, 'ending', 7);
+  await expect(main(page)).toHaveAttribute('data-ending', 'R1');
+  await action(page, 'screen-forward').click();
+  await expect(page).toHaveURL(/#visszajelzes$/);
+  await page.reload();
+  for (const [question, answer] of answers) await expect(main(page).getByRole('textbox', { name: question })).toHaveValue(answer);
+  const rating = main(page).getByRole('radio', { name: 'nagyon', exact: true });
+  await rating.check();
+  await save.click();
+  await expect(confirmation).toBeVisible();
+  await page.reload();
+  await expect(rating).toBeChecked();
+
+  await action(page, 'screen-back').click();
+  await phase(page, 'ending', 7);
+  await action(page, 'restart').last().click();
+  await page.locator('#reset-dialog button[value="restart"]').click();
+  await phase(page, 'start', 0);
+  await seed(page, ending);
+  await openFeedback();
+  for (const [question] of answers) await expect(main(page).getByRole('textbox', { name: question })).toHaveValue('');
+  await expect(rating).not.toBeChecked();
 });
 
 test('v1.1: régi, el nem küldött J5D mentése nem válik visszamenőleg közzététellé', async ({ page }) => {

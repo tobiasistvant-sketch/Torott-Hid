@@ -9,7 +9,9 @@
 
   const VERSION = 2;
   const STORAGE_KEY = 'torott_hid_demo_v1';
-  const VIEWS = ['start', 'scene', 'feedback', 'ending'];
+  const VIEWS = ['start', 'scene', 'feedback', 'ending', 'reflection-feedback'];
+  const REFLECTION_RATINGS = Object.freeze(['egyáltalán nem', 'kicsit', 'közepesen', 'nagyon', 'kiemelkedően']);
+  const REFLECTION_ANSWER_LIMIT = 2000;
   const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
   const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -36,18 +38,26 @@
     return true;
   }
 
+  function readReflectionFeedback(value) {
+    if (!record(value) || !Array.isArray(value.answers) || value.answers.length !== 3 ||
+        !value.answers.every(answer => typeof answer === 'string' && answer.trim() && answer.length <= REFLECTION_ANSWER_LIMIT) ||
+        (value.rating !== '' && !REFLECTION_RATINGS.includes(value.rating))) return null;
+    return { answers: value.answers.map(answer => answer.trim()), rating: value.rating };
+  }
+
   /** Reconstruct only reachable phase shapes, never trust supplied derived flags. */
   function readState(candidate, story, legacy) {
-    const views = legacy ? VIEWS.concat('confirmation') : VIEWS;
+    const views = legacy ? ['start', 'scene', 'feedback', 'ending', 'confirmation'] : VIEWS;
     if (!record(candidate) || candidate.version !== (legacy ? 1 : VERSION) || !views.includes(candidate.view) ||
         !Number.isInteger(candidate.scene) || candidate.scene < 0 || candidate.scene > 7 ||
         !record(candidate.decisions) || !record(candidate.publications) || typeof candidate.corrected !== 'boolean') return null;
     const { view, scene } = candidate;
+    const afterStory = view === 'ending' || view === 'reflection-feedback';
     if ((view === 'start' && scene !== 0) || (view === 'scene' && scene > 6) ||
         (view === 'feedback' && (scene < 1 || scene > 6)) ||
         (view === 'confirmation' && scene !== 5 && scene !== 6) ||
-        (view === 'ending' && scene !== 7)) return null;
-    const through = view === 'start' ? 0 : view === 'scene' ? Math.max(0, scene - 1) : view === 'ending' ? 6 : scene;
+        (afterStory && scene !== 7)) return null;
+    const through = view === 'start' ? 0 : view === 'scene' ? Math.max(0, scene - 1) : afterStory ? 6 : scene;
     const keys = Object.keys(candidate.decisions);
     if (keys.length !== through) return null;
     const decisions = {};
@@ -76,7 +86,12 @@
       if (own(publications, 5) && publications[5] !== true) return null;
     }
     if (candidate.corrected && (scene < 6 || !canCorrect({ decisions, publications }))) return null;
-    return { version: legacy ? 1 : VERSION, view, scene, decisions, publications, corrected: candidate.corrected };
+    const state = { version: legacy ? 1 : VERSION, view, scene, decisions, publications, corrected: candidate.corrected };
+    if (view === 'reflection-feedback') {
+      const feedback = readReflectionFeedback(candidate.reflectionFeedback);
+      if (feedback) state.reflectionFeedback = feedback;
+    }
+    return state;
   }
 
   function normalize(candidate, story) {
@@ -109,7 +124,17 @@
     const next = normalize(state, story) || createState();
     if (!record(action) || typeof action.type !== 'string') return next;
     if (action.type === 'RESTART') return createState();
-    if (next.view === 'ending') return next;
+    if (next.view === 'ending') {
+      if (action.type === 'OPEN_REFLECTION_FEEDBACK') next.view = 'reflection-feedback';
+      return next;
+    }
+    if (next.view === 'reflection-feedback') {
+      if (action.type === 'SUBMIT_REFLECTION_FEEDBACK') {
+        const feedback = readReflectionFeedback(action.value);
+        if (feedback) next.reflectionFeedback = feedback;
+      }
+      return next;
+    }
     if (action.type === 'START' && next.view === 'start') {
       next.view = 'scene';
     } else if (action.type === 'SELECT' && next.view === 'scene' &&
@@ -223,5 +248,5 @@
     return state;
   }
 
-  return Object.freeze({ VERSION, STORAGE_KEY, createState, normalize, migrate, canChoose, transition, facts, ending, save, load, reset });
+  return Object.freeze({ VERSION, STORAGE_KEY, REFLECTION_RATINGS, REFLECTION_ANSWER_LIMIT, createState, normalize, migrate, canChoose, transition, facts, ending, save, load, reset });
 });

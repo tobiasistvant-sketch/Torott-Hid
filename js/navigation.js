@@ -19,11 +19,14 @@
   }
 
   // Older releases saved only the current story state. Rebuild earlier screens
-  // by replaying that state's decisions through the existing, unchanged engine.
+  // by replaying that state's decisions through the engine.
   function reconstruct(target, engine, story) {
     const snapshots = [];
     let current = engine.createState();
     for (let count = 0; count < 100; count++) {
+      if (current.view === 'reflection-feedback' && target.reflectionFeedback) {
+        current = engine.transition(current, { type: 'SUBMIT_REFLECTION_FEEDBACK', value: target.reflectionFeedback }, story);
+      }
       snapshots.push(current);
       if (equal(current, target)) return snapshots;
       let action;
@@ -37,6 +40,7 @@
           Object.prototype.hasOwnProperty.call(target.publications, current.scene)) {
         action = { type: 'CONFIRM', value: target.publications[current.scene] };
       } else if (current.view === 'feedback') action = { type: 'NEXT' };
+      else if (current.view === 'ending' && target.view === 'reflection-feedback') action = { type: 'OPEN_REFLECTION_FEEDBACK' };
       else break;
       const next = engine.transition(current, action, story);
       if (equal(next, current)) break;
@@ -110,6 +114,12 @@
         entries = entries.slice(0, position + 1);
         entries.push({ id: nextId++, snapshot });
         position = entries.length - 1;
+        return true;
+      },
+      replace(candidate) {
+        const snapshot = engine.normalize(candidate, story);
+        if (!snapshot) return false;
+        entries[position].snapshot = snapshot;
         return true;
       },
       restart() {
